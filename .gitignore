@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.spec
+
+# Virtual environment
+venv/
+.venv/
+env/
+ENV/
+
+# Database files (too large for git)
+*.db
+*.sqlite
+*.sqlite3
+
+# Sensitive / local config
+.env
+*.env
+
+# Data files
+*.xlsx
+*.csv
+news_files/
+fv_themes_data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.code-workspace
+
+# Logs
+*.log
+logs/
+
+# Temp
+tmp_*.py

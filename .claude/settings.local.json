@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find /c/D/Python/Phenomena -name *.sql -o -name *migration* -o -name *alembic*)",
+      "Bash(ls c:/D/Python/Phenomena/backend/backfill*.py)"
+    ]
+  }
+}

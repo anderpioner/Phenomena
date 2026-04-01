@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phenomena - Terminal</title>
+
+    <!-- Fonts -->
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
+        rel="stylesheet">
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+
+    <style>
+        /* CSS Optimized for High Data Density & Specific Watchlist Design */
+        :root {
+            --bg: #111419;
+            --surface: #1b2028;
+            --surface-hover: #232933;
+            --border: #2a313d;
+            --text-main: #d1d5db;
+            --text-muted: #8b949e;
+            --text-bright: #ffffff;
+            --accent: #22d3ee;
+            --accent-dim: rgba(34, 211, 238, 0.15);
+            --positive: #4ade80;
+            --positive-dim: rgba(74, 222, 128, 0.15);
+            --negative: #f87171;
+            --negative-dim: rgba(248, 113, 113, 0.15);
+            --warn: #fbbf24;
+            --font-sans: 'Inter', system-ui, sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            background: var(--bg);
+            color: var(--text-main);
+            font-family: var(--font-sans);
+            font-size: 11px;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Base Layout */
+        #root {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        .app-header {
+            display: flex;
+            align-items: center;
+            padding: 0 16px;
+            height: 36px;
+            background: #0d1015;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            gap: 20px;
+        }
+
+        .app-title {
+            color: var(--text-bright);
+            font-weight: 700;
+            font-size: 13px;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        .app-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background: var(--bg);
+        }
+
+        .view-wrapper {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: auto;
+            padding: 12px;
+        }
+
+        /* Navigation */
+        .nav {
+            display: flex;
+            gap: 2px;
+            height: 100%;
+            align-items: center;
+        }
+
+        .nav-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 0 12px;
+            height: 100%;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.1s;
+            text-transform: uppercase;
+        }
+
+        .nav-btn:hover {
+            color: var(--text-bright);
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .nav-btn.active {
+            color: var(--accent);
+            border-bottom: 2px solid var(--accent);
+        }
+
+        /* Watchlist styles (retained from previous iteration) */
+        .wl-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .wl-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--text-bright);
+        }
+
+        .btn-copy {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border);
+            color: var(--accent);
+            padding: 4px 12px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-copy:hover {
+            border-color: var(--accent);
+            background: rgba(34, 211, 238, 0.1);
+        }
+
+        /* --- Themes View Specifics --- */
+
+        /* Top Tabs */
+        .theme-tabs-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 24px;
+        }
+
+        .theme-tab-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            font-size: 11px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+
+        .theme-tab-pill:hover {
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .theme-tab-pill.active {
+            border-color: var(--accent);
+            color: var(--accent);
+            background: var(--accent-dim);
+        }
+
+        .theme-tab-count {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: rgba(34, 211, 238, 0.15);
+            color: var(--accent);
+            font-size: 9px;
+            font-weight: 700;
+            font-family: var(--font-mono);
+        }
+
+        /* Subthemes Boxes */
+        .subthemes-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 32px;
+        }
+
+        .subtheme-box {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid;
+            border-radius: 6px;
+            padding: 12px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-width: 200px;
+            flex: 1;
+        }
+
+        .subtheme-box-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .subtheme-tickers {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .subtheme-ticker {
+            background: rgba(255, 255, 255, 0.06);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--text-bright);
+            letter-spacing: 0.5px;
+        }
+
+        /* Performance Summary Banner */
+        .perf-summary-banner {
+            border-top: 1px solid var(--border);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 0;
+            margin-bottom: 24px;
+            position: relative;
+        }
+
+        .perf-summary-label {
+            position: absolute;
+            top: -7px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--bg);
+            padding: 0 10px;
+            font-size: 9px;
+            font-weight: 700;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .perf-summary-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+        }
+
+        /* Dropdowns */
+        select.input-dark {
+            appearance: none;
+            padding-right: 20px;
+            background-image: url('data:image/svg+xml;utf8,<svg fill="%238b949e" height="24" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M7 10l5 5 5-5z"/><path d="M0 0h24v24H0z" fill="none"/></svg>');
+            background-repeat: no-repeat;
+            background-position-x: 95%;
+            background-position-y: 50%;
+            background-size: 14px;
+        }
+
+        /* --- Manager View Specifics --- */
+        .manager-header-info {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 24px;
+            padding-left: 8px;
+        }
+
+        .manager-header-title {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--text-bright);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .manager-header-subtitle {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .manager-task-running {
+            color: #fbbf24;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+        }
+
+        .manager-task-running::before {
+            content: '●';
+            font-size: 10px;
+            animation: pulse 1.5s infinite;
+        }
+
+        .job-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 16px;
+            margin-bottom: 32px;
+            align-items: start;
+        }
+
+        .job-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .job-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .job-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-bright);
+        }
+
+        .job-badges {
+            display: flex;
+            gap: 6px;
+        }
+
+        .job-badge {
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        .job-badge.idle {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-muted);
+        }
+
+        .job-badge.running {
+            background: rgba(251, 191, 36, 0.15);
+            color: #fbbf24;
+            border: 1px solid rgba(251, 191, 36, 0.3);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .job-badge.destructive {
+            background: rgba(251, 191, 36, 0.1);
+            color: #fbbf24;
+            border: 1px solid rgba(251, 191, 36, 0.3);
+        }
+
+        .job-desc {
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .job-progress-container {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 4px;
+        }
+
+        .job-progress-label {
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .job-progress-bar-bg {
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .job-progress-bar-fill {
+            height: 100%;
+            background: var(--accent);
+        }
+
+        .job-progress-text {
+            font-size: 11px;
+            color: var(--accent);
+            font-family: var(--font-mono);
+            font-weight: 600;
+        }
+
+        .job-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            margin-top: auto;
+        }
+
+        .job-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .job-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn-action {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            border-radius: 4px;
+            padding: 5px 14px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+
+        .btn-action:hover:not(:disabled) {
+            border-color: var(--text-muted);
+            color: var(--text-bright);
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .btn-action.primary {
+            color: var(--accent);
+            border-color: rgba(34, 211, 238, 0.4);
+            background: rgba(34, 211, 238, 0.05);
+        }
+
+        .btn-action.primary:hover:not(:disabled) {
+            background: rgba(34, 211, 238, 0.15);
+            border-color: var(--accent);
+            color: #67e8f9;
+        }
+
+        .btn-action.resume {
+            color: #fbbf24;
+            border-color: rgba(251, 191, 36, 0.4);
+            background: rgba(251, 191, 36, 0.05);
+        }
+
+        .btn-action.resume:hover:not(:disabled) {
+            background: rgba(251, 191, 36, 0.15);
+            border-color: #fbbf24;
+        }
+
+        .btn-action:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+
+        .job-log {
+            background: #0d1015;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 12px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--text-muted);
+            height: 200px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            margin-top: 12px;
+            line-height: 1.4;
+        }
+
+        .job-log::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .job-log::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 4px;
+        }
+
+        .settings-panel {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .settings-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-bright);
+            text-transform: uppercase;
+            margin-bottom: 8px;
+            letter-spacing: 0.5px;
+        }
+
+        .settings-desc {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-bottom: 16px;
+        }
+
+        .settings-input {
+            width: 100%;
+            box-sizing: border-box;
+            background: #0d1015;
+            border: 1px solid var(--border);
+            color: var(--text-bright);
+            padding: 10px 14px;
+            border-radius: 4px;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            outline: none;
+            margin-bottom: 16px;
+            transition: 0.15s;
+        }
+
+        .settings-input:focus {
+            border-color: var(--accent);
+        }
+
+        .settings-textarea {
+            width: 100%;
+            box-sizing: border-box;
+            background: #0d1015;
+            border: 1px solid var(--border);
+            color: var(--text-bright);
+            padding: 10px 14px;
+            border-radius: 4px;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            outline: none;
+            margin-bottom: 16px;
+            resize: vertical;
+            min-height: 100px;
+            transition: 0.15s;
+        }
+
+        .settings-textarea:focus {
+            border-color: var(--accent);
+        }
+
+        @keyframes pulse {
+            0% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.4;
+            }
+
+            100% {
+                opacity: 1;
+            }
+        }
+
+        /* --- News View Specifics --- */
+        .news-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .news-pills {
+            display: flex;
+            gap: 4px;
+        }
+
+        .news-pill {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 4px 12px;
+            font-size: 10px;
+            font-weight: 600;
+            border-radius: 4px;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .news-pill.active {
+            background: rgba(34, 211, 238, 0.1);
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .news-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .news-table-dense {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+
+        .news-table-dense th {
+            padding: 4px 10px;
+            font-size: 9px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-weight: 700;
+            border-bottom: 1px solid var(--border);
+            background: var(--bg);
+        }
+
+        .news-table-dense td {
+            padding: 4px 10px;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .news-table-dense tr:hover {
+            background: var(--surface-hover);
+        }
+
+        .col-source {
+            width: 160px;
+            text-align: right;
+            color: var(--text-muted);
+            font-size: 10px;
+        }
+
+        .col-time {
+            width: 80px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 10px;
+            line-height: 1.2;
+            font-family: var(--font-mono);
+        }
+
+        .col-title {
+            text-align: left;
+            color: var(--text-main);
+            font-size: 11px;
+        }
+
+        .time-date {
+            font-size: 8px;
+            opacity: 0.6;
+            display: block;
+            font-family: var(--font-sans);
+        }
+
+        .news-filter-row {
+            background: var(--surface);
+            position: sticky;
+            top: 23px;
+            z-index: 9;
+        }
+
+        .news-filter-row td {
+            padding: 4px 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        /* --- CVR Detail Specifics --- */
+        .cvr-check {
+            color: var(--positive);
+            font-weight: 700;
+            font-size: 12px;
+        }
+
+        .cvr-val-empty {
+            color: #4b5563;
+        }
+
+        /* subtle gray for '---' */
+        .cvr-val-num {
+            color: var(--text-bright);
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- MOCK DATA FOR "FV THEMES" EXACTLY LIKE SCREENSHOT ---
+
+        const MOCK_THEMES_TABS = [
+            { name: 'Agriculture', count: 5 }, { name: 'AI', count: 13 }, { name: 'Automation', count: 7 },
+            { name: 'Autonomous', count: 6 }, { name: 'Big Data', count: 4 }, { name: 'Biometrics', count: 4 },
+            { name: 'Blockchain', count: 6 }, { name: 'Cloud', count: 12 }, { name: 'Comm Agri', count: 5 },
+            { name: 'Comm Energy', count: 4 }, { name: 'Comm Metals', count: 7 }, { name: 'Consumer', count: 6 },
+            { name: 'Cybersecurity', count: 8 }, { name: 'Defense', count: 7 }, { name: 'E-commerce', count: 9 },
+            { name: 'Education', count: 4 }, { name: 'Energy Base', count: 7 }, { name: 'Energy Clean', count: 9 },
+            { name: 'Entertainment', count: 6 }, { name: 'Environmental', count: 5 }, { name: 'EVs', count: 7 },
+            { name: 'FinTech', count: 7 }, { name: 'Hardware', count: 11 }, { name: 'Healthcare', count: 9 },
+            { name: 'IoT', count: 6 }, { name: 'Longevity', count: 4 }, { name: 'NanoTech', count: 6 },
+            { name: 'Nutrition', count: 4 }, { name: 'Quantum', count: 6 }, { name: 'Real Estate', count: 7 },
+            { name: 'Robotics', count: 6 }, { name: 'Semis', count: 9 }, { name: 'Smart Home', count: 6 },
+            { name: 'Social', count: 5 }, { name: 'Software', count: 12 }, { name: 'Space', count: 5 },
+            { name: 'Telecom', count: 6 }, { name: 'Transportation', count: 8 }, { name: 'V/A Reality', count: 5 },
+            { name: 'Wearables', count: 5 }
+        ];
+
+        const MOCK_SUBTHEMES = [
+            { title: 'ALTERNATIVE PROTEINS', color: '#22d3ee', tickers: ['ADM', 'BYND', 'DNA', 'INGR', 'LSF', 'MLEC', 'OTLY', 'STKH'] },
+            { title: 'AGRICULTURAL INPUTS & CROP SCIENCE', color: '#f97316', tickers: ['BIOX', 'CBUS', 'CF', 'CTVA', 'FMC', 'MOS', 'NTR', 'UAN'] },
+            { title: 'CONTROLLED ENVIRONMENT AGRICULTURE', color: '#818cf8', tickers: ['HYFM', 'LOCL', 'UGRO', 'VFF'] },
+            { title: 'AGRI-FOOD PROCESSING & DISTRIBUTION', color: '#34d399', tickers: ['ADM', 'ANDE', 'BG', 'DAR', 'PFGC', 'PPC', 'SYY', 'TSN', 'UNFI', 'USFD'] },
+            { title: 'PRECISION AGRICULTURE & FARM AUTOMATION', color: '#f472b6', tickers: ['AGCO', 'CNH', 'DE', 'LNN', 'TRMB', 'UAVS'] }
+        ];
+
+        const MOCK_PERF_CARDS = [
+            { name: 'CYBERSECURITY', stocks: 20, avg: 1.22, gainers: [{ t: 'SAIL', c: 5.78 }, { t: 'PANW', c: 4.99 }, { t: 'RPD', c: 3.42 }, { t: 'TENB', c: 3.14 }, { t: 'ZS', c: 3.08 }], losers: [{ t: 'NET', c: -4.13 }, { t: 'CSCO', c: -3.60 }, { t: 'AVGO', c: -2.42 }, { t: 'FFIV', c: -0.80 }, { t: 'GOOGL', c: -0.31 }] },
+            { name: 'SOCIAL', stocks: 19, avg: 1.18, gainers: [{ t: 'U', c: 5.60 }, { t: 'TTD', c: 3.43 }, { t: 'SNAP', c: 2.29 }, { t: 'META', c: 2.03 }, { t: 'DV', c: 1.93 }], losers: [{ t: 'APP', c: -2.39 }, { t: 'RBLX', c: -0.76 }, { t: 'MGNI', c: -0.69 }, { t: 'GOOGL', c: -0.31 }] },
+            { name: 'SOFTWARE', stocks: 77, avg: 1.01, gainers: [{ t: 'U', c: 5.60 }, { t: 'NOW', c: 5.59 }, { t: 'PANW', c: 4.99 }, { t: 'COUR', c: 3.99 }, { t: 'WDAY', c: 3.70 }], losers: [{ t: 'NET', c: -4.13 }, { t: 'DOMO', c: -3.87 }, { t: 'PLTR', c: -3.85 }, { t: 'MSTR', c: -3.64 }, { t: 'CSCO', c: -3.60 }] },
+            { name: 'COMM AGRI', stocks: 26, avg: 0.81, gainers: [{ t: 'GEVO', c: 10.12 }, { t: 'AGRO', c: 8.54 }, { t: 'FMC', c: 6.66 }, { t: 'CALM', c: 2.00 }, { t: 'PPC', c: 1.96 }], losers: [{ t: 'DOLE', c: -2.31 }, { t: 'ANDE', c: -2.21 }, { t: 'GPRE', c: -2.13 }, { t: 'BG', c: -1.90 }, { t: 'VLO', c: -1.59 }] },
+            { name: 'REAL ESTATE', stocks: 59, avg: 0.76, gainers: [{ t: 'COLD', c: 4.75 }, { t: 'UNIT', c: 2.79 }, { t: 'CUZ', c: 2.11 }, { t: 'VNO', c: 1.90 }, { t: 'VICI', c: 1.88 }], losers: [{ t: 'OHI', c: -0.99 }, { t: 'SBRA', c: -0.87 }, { t: 'IRM', c: -0.71 }, { t: 'VTR', c: -0.35 }, { t: 'EQR', c: -0.29 }] },
+
+            { name: 'EDUCATION', stocks: 22, avg: 0.71, gainers: [{ t: 'SKIL', c: 7.34 }, { t: 'UDMY', c: 4.59 }, { t: 'COUR', c: 3.99 }, { t: 'ADBE', c: 2.68 }, { t: 'PSO', c: 1.91 }], losers: [{ t: 'LAUR', c: -2.50 }, { t: 'LINC', c: -1.76 }, { t: 'LRN', c: -1.68 }, { t: 'DUOL', c: -1.29 }, { t: 'CHGG', c: -1.19 }] },
+            { name: 'NUTRITION', stocks: 26, avg: 0.45, gainers: [{ t: 'BRBR', c: 5.15 }, { t: 'HLN', c: 2.04 }, { t: 'ACI', c: 1.82 }, { t: 'GIS', c: 1.81 }, { t: 'NGVC', c: 1.73 }], losers: [{ t: 'BYND', c: -4.30 }, { t: 'UNFI', c: -2.85 }, { t: 'BG', c: -1.90 }, { t: 'CHD', c: -0.82 }, { t: 'ADM', c: -0.66 }] },
+            { name: 'BIOMETRICS', stocks: 26, avg: 0.27, gainers: [{ t: 'IDN', c: 25.39 }, { t: 'BKYI', c: 4.91 }, { t: 'YOU', c: 3.39 }, { t: 'OKTA', c: 3.06 }, { t: 'ACN', c: 2.57 }], losers: [{ t: 'SPCB', c: -6.74 }, { t: 'SYNA', c: -5.28 }, { t: 'PLTR', c: -3.85 }, { t: 'CGNX', c: -3.47 }, { t: 'AWRE', c: -3.20 }] },
+            { name: 'E-COMMERCE', stocks: 53, avg: 0.16, gainers: [{ t: 'CART', c: 4.12 }, { t: 'TTD', c: 3.43 }, { t: 'CRM', c: 3.19 }, { t: 'ADBE', c: 2.68 }, { t: 'MANH', c: 2.40 }], losers: [{ t: 'BIRD', c: -6.29 }, { t: 'SYM', c: -5.97 }, { t: 'REAL', c: -5.25 }, { t: 'HIMS', c: -3.10 }, { t: 'TDUP', c: -2.20 }] },
+            { name: 'FINTECH', stocks: 45, avg: 0.05, gainers: [{ t: 'CBOE', c: 3.41 }, { t: 'SLQT', c: 3.30 }, { t: 'EVER', c: 3.09 }, { t: 'ICE', c: 2.80 }, { t: 'NDAQ', c: 2.50 }], losers: [{ t: 'RIOT', c: -7.58 }, { t: 'CLSK', c: -5.54 }, { t: 'MSTR', c: -3.64 }, { t: 'LMND', c: -3.26 }, { t: 'DAVE', c: -3.14 }] },
+
+            { name: 'AGRICULTURE', stocks: 35, avg: 0.01, gainers: [{ t: 'UGRO', c: 17.09 }, { t: 'STKH', c: 16.20 }, { t: 'FMC', c: 6.66 }, { t: 'BIOX', c: 4.09 }, { t: 'LSF', c: 3.90 }], losers: [{ t: 'SYY', c: -15.28 }, { t: 'MLEC', c: -7.70 }, { t: 'DNA', c: -7.59 }, { t: 'BYND', c: -4.30 }, { t: 'CBUS', c: -3.19 }] },
+            { name: 'CLOUD', stocks: 56, avg: -0.20, gainers: [{ t: 'NOW', c: 5.59 }, { t: 'PANW', c: 4.99 }, { t: 'WDAY', c: 3.70 }, { t: 'DT', c: 3.40 }, { t: 'DOCU', c: 3.39 }], losers: [{ t: 'MSTR', c: -7.45 }, { t: 'FSLY', c: -6.96 }, { t: 'VRT', c: -6.71 }, { t: 'HPE', c: -5.56 }, { t: 'RXT', c: -4.76 }] },
+            { name: 'BIG DATA', stocks: 41, avg: -0.24, gainers: [{ t: 'NOW', c: 5.59 }, { t: 'EFX', c: 3.23 }, { t: 'CRM', c: 3.19 }, { t: 'FDS', c: 3.14 }, { t: 'ICE', c: 2.80 }], losers: [{ t: 'WDC', c: -8.60 }, { t: 'HPE', c: -5.56 }, { t: 'STX', c: -4.64 }, { t: 'DELL', c: -4.16 }, { t: 'SMCI', c: -4.14 }] },
+            { name: 'LONGEVITY', stocks: 31, avg: -0.41, gainers: [{ t: 'BODI', c: 9.09 }, { t: 'PFE', c: 2.70 }, { t: 'BMY', c: 2.03 }, { t: 'BIIB', c: 2.03 }, { t: 'LLY', c: 0.96 }], losers: [{ t: 'BSX', c: -9.02 }, { t: 'HIMS', c: -3.10 }, { t: 'CRSP', c: -3.08 }, { t: 'BKD', c: -3.04 }, { t: 'NVO', c: -2.08 }] },
+            { name: 'ENTERTAINMENT', stocks: 42, avg: -0.43, gainers: [{ t: 'U', c: 5.60 }, { t: 'INSE', c: 4.04 }, { t: 'ICE', c: 2.80 }, { t: 'DIS', c: 2.06 }, { t: 'TTWO', c: 1.79 }], losers: [{ t: 'BALY', c: -7.50 }, { t: 'INTC', c: -4.50 }, { t: 'NET', c: -4.13 }, { t: 'ANET', c: -3.84 }, { t: 'AKAM', c: -3.74 }] },
+
+            { name: 'HEALTHCARE', stocks: 83, avg: -0.66, gainers: [{ t: 'HCAT', c: 7.27 }, { t: 'PHR', c: 3.92 }, { t: 'QDEL', c: 3.25 }, { t: 'AZN', c: 2.90 }, { t: 'PFE', c: 2.70 }], losers: [{ t: 'BSX', c: -9.02 }, { t: 'VKTX', c: -8.00 }, { t: 'TNDM', c: -6.74 }, { t: 'NTLA', c: -5.82 }, { t: 'TLRY', c: -5.22 }] },
+            { name: 'COMM ENERGY', stocks: 39, avg: -0.69, gainers: [{ t: 'GEVO', c: 10.12 }, { t: 'CLMT', c: 9.30 }, { t: 'CQP', c: 3.39 }, { t: 'OPAL', c: 3.14 }, { t: 'DAR', c: 1.84 }], losers: [{ t: 'LEU', c: -7.86 }, { t: 'UUUU', c: -6.53 }, { t: 'BWXT', c: -5.43 }, { t: 'EQT', c: -4.60 }, { t: 'DNN', c: -3.23 }] },
+            { name: 'CONSUMER', stocks: 51, avg: -0.72, gainers: [{ t: 'RACE', c: 3.09 }, { t: 'PEP', c: 2.47 }, { t: 'SONO', c: 2.28 }, { t: 'HAIN', c: 1.98 }, { t: 'GIS', c: 1.81 }], losers: [{ t: 'REAL', c: -5.25 }, { t: 'SN', c: -4.40 }, { t: 'BYND', c: -4.30 }, { t: 'RENT', c: -4.06 }, { t: 'CVNA', c: -3.72 }] },
+            { name: 'COMM METALS', stocks: 51, avg: -0.73, gainers: [{ t: 'SGML', c: 13.96 }, { t: 'AA', c: 8.23 }, { t: 'CENX', c: 7.25 }, { t: 'LAR', c: 6.08 }, { t: 'IPX', c: 3.93 }], losers: [{ t: 'MP', c: -11.99 }, { t: 'USAR', c: -7.72 }, { t: 'NB', c: -7.51 }, { t: 'UUUU', c: -6.53 }, { t: 'ABAT', c: -5.64 }] },
+            { name: 'ENVIRONMENTAL', stocks: 41, avg: -0.99, gainers: [{ t: 'CWST', c: 4.55 }, { t: 'WCN', c: 3.74 }, { t: 'GFL', c: 3.72 }, { t: 'CWCO', c: 2.87 }, { t: 'RSG', c: 2.71 }], losers: [{ t: 'ORGN', c: -34.15 }, { t: 'CECO', c: -6.45 }, { t: 'LNZA', c: -6.12 }, { t: 'FTEK', c: -4.80 }, { t: 'NPWR', c: -4.49 }] },
+
+            { name: 'V/A REALITY', stocks: 26, avg: -0.99, gainers: [{ t: 'U', c: 5.60 }, { t: 'KOPN', c: 3.30 }, { t: 'ADBE', c: 2.68 }, { t: 'ADSK', c: 2.54 }, { t: 'SNAP', c: 2.29 }], losers: [{ t: 'COHR', c: -9.79 }, { t: 'GGRP', c: -8.67 }, { t: 'FSLY', c: -6.96 }, { t: 'LITE', c: -6.82 }, { t: 'VUZI', c: -4.61 }] },
+            { name: 'TRANSPORTATION', stocks: 64, avg: -1.09, gainers: [{ t: 'COLD', c: 4.75 }, { t: 'MANH', c: 2.40 }, { t: 'ARCB', c: 1.06 }, { t: 'UBER', c: 1.06 }, { t: 'ODFL', c: 0.75 }], losers: [{ t: 'SERV', c: -7.09 }, { t: 'AUR', c: -5.83 }, { t: 'ALK', c: -5.45 }, { t: 'CAT', c: -4.02 }, { t: 'UAL', c: -3.65 }] },
+            { name: 'IOT', stocks: 43, avg: -1.13, gainers: [{ t: 'PANW', c: 4.99 }, { t: 'TENB', c: 3.14 }, { t: 'OKTA', c: 3.06 }, { t: 'IOT', c: 2.99 }, { t: 'CRWD', c: 2.84 }], losers: [{ t: 'VSAT', c: -6.14 }, { t: 'LSCC', c: -5.61 }, { t: 'INTC', c: -4.50 }, { t: 'SMCI', c: -4.14 }, { t: 'NET', c: -4.13 }] },
+            { name: 'AUTOMATION', stocks: 43, avg: -1.32, gainers: [{ t: 'PANW', c: 4.99 }, { t: 'IOT', c: 2.99 }, { t: 'ADSK', c: 2.54 }, { t: 'MANH', c: 2.40 }, { t: 'PTC', c: 1.49 }], losers: [{ t: 'TER', c: -6.52 }, { t: 'SYM', c: -5.97 }, { t: 'OUST', c: -5.83 }, { t: 'ON', c: -4.61 }, { t: 'ST', c: -4.02 }] },
+            { name: 'NANOTECH', stocks: 47, avg: -1.39, gainers: [{ t: 'PFE', c: 2.70 }, { t: 'CLNN', c: 2.34 }, { t: 'NBTX', c: 2.10 }, { t: 'ARCT', c: 2.07 }, { t: 'BMY', c: 2.03 }], losers: [{ t: 'ONTO', c: -7.33 }, { t: 'VECO', c: -6.92 }, { t: 'ENPH', c: -5.81 }, { t: 'LRCX', c: -5.43 }, { t: 'QS', c: -4.79 }] },
+
+            { name: 'AI', stocks: 83, avg: -1.45, gainers: [{ t: 'NOW', c: 5.59 }, { t: 'PANW', c: 4.99 }, { t: 'WDAY', c: 3.70 }, { t: 'TTD', c: 3.43 }, { t: 'CRM', c: 3.19 }], losers: [{ t: 'MU', c: -9.92 }, { t: 'OKLO', c: -9.26 }, { t: 'MRVL', c: -7.45 }, { t: 'INOD', c: -7.19 }, { t: 'VRT', c: -6.71 }] },
+            { name: 'SEMIS', stocks: 46, avg: -4.28, gainers: [{ t: 'SNPS', c: 0.70 }], losers: [{ t: 'RMBS', c: -11.14 }, { t: 'MU', c: -9.92 }, { t: 'WDC', c: -8.60 }, { t: 'PDFS', c: -7.71 }, { t: 'MRAM', c: -7.59 }] }
+        ];
+
+        // --- View Components ---
+
+        function ThemesScreenshotView() {
+            const [activeTab, setActiveTab] = useState('Agriculture');
+
+            return (
+                <div className="view-wrapper" style={{ padding: '24px' }}>
+
+                    {/* Top Pill Tabs */}
+                    <div className="theme-tabs-container">
+                        {MOCK_THEMES_TABS.map(tab => (
+                            <div key={tab.name}
+                                className={`theme-tab-pill ${activeTab === tab.name ? 'active' : ''}`}
+                                onClick={() => setActiveTab(tab.name)}
+                            >
+                                {tab.name} <span className="theme-tab-count">{tab.count}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Subtheme Colored Boxes (Shown when activeTab allows it, defaulting to Agriculture) */}
+                    <div className="subthemes-grid">
+                        {MOCK_SUBTHEMES.map(sub => (
+                            <div key={sub.title} className="subtheme-box" style={{ borderColor: sub.color }}>
+                                <div className="subtheme-box-title" style={{ color: sub.color }}>{sub.title}</div>
+                                <div className="subtheme-tickers">
+                                    {sub.tickers.map(t => (
+                                        <span key={t} className="subtheme-ticker">{t}</span>
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Performance Summary Banner */}
+                    <div className="perf-summary-banner">
+                        <div className="perf-summary-label">THEME PERFORMANCE</div>
+                        <div className="perf-summary-grid">
+                            <div className="perf-stat">
+                                <span className="perf-stat-label">THEMES UP</span>
+                                <span className="perf-stat-val-main">11</span>
+                            </div>
+                            <div className="perf-stat">
+                                <span className="perf-stat-label">THEMES DOWN</span>
+                                <span className="perf-stat-val-main">29</span>
+                            </div>
+                            <div className="perf-stat">
+                                <span className="perf-stat-label">BEST TODAY</span>
+                                <span className="perf-stat-val-main">Cybersecurity</span>
+                                <span className="pos" style={{ fontSize: '12px', fontWeight: '700', fontFamily: 'var(--font-mono)' }}>+1.22%</span>
+                            </div>
+                            <div className="perf-stat">
+                                <span className="perf-stat-label">WORST TODAY</span>
+                                <span className="perf-stat-val-main">Semis</span>
+                                <span className="neg" style={{ fontSize: '12px', fontWeight: '700', fontFamily: 'var(--font-mono)' }}>-4.28%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Cards Grid */}
+                    <div className="perf-cards-grid">
+                        {MOCK_PERF_CARDS.map(card => {
+                            const isPos = card.avg >= 0;
+                            const colorClass = isPos ? 'pos' : 'neg';
+                            const arrow = isPos ? '▲' : '▼';
+                            const sign = isPos ? '+' : '';
+
+                            return (
+                                <div key={card.name} className="perf-card">
+                                    <div className="perf-card-header">
+                                        <span className="perf-card-title">{card.name}</span>
+                                        <span className="perf-card-count">{card.stocks} stocks</span>
+                                    </div>
+                                    <div className={`perf-card-avg ${colorClass}`}>
+                                        {arrow} {sign}{card.avg.toFixed(2)}%
+                                    </div>
+
+                                    <div className="movers-area">
+                                        <div>
+                                            <div className="mover-col-header pos">▲ GAINERS</div>
+                                            {card.gainers.map(g => (
+                                                <div key={g.t} className="mover-row">
+                                                    <span className="mover-ticker">{g.t}</span>
+                                                    <span className="mover-pct pos">+{g.c.toFixed(2)}%</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <div>
+                                            <div className="mover-col-header neg">▼ LOSERS</div>
+                                            {card.losers.map(l => (
+                                                <div key={l.t} className="mover-row">
+                                                    <span className="mover-ticker">{l.t}</span>
+                                                    <span className="mover-pct neg">{l.c.toFixed(2)}%</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                </div>
+            );
+        }
+
+        // --- Manager View (Faithful reproduction of Screenshot) ---
+
+        const MOCK_JOBS = [
+            {
+                id: 'update_prices',
+                name: 'Update Prices & Indicators',
+                status: 'running',
+                description: 'Fetches latest prices and indicators for all stocks from Yahoo Finance, grouped by industry. Resumes from last completed industry if interrupted.',
+                last_run: '30/03/2026, 21:28:46',
+                duration: '3m 48s',
+                progress: { stage: 'UPDATING PRICES', current: 2100, total: 5515, pct: 38.1 },
+                log: 'GILD: +1 bars  $139.37  +2.22%\nGILT: +1 bars  $15.02  +5.26%\nGIPR: +1 bars  $0.26  +4.81%\nGIS: +1 bars  $37.22  +0.30%\nGITS: +1 bars  $2.23  -1.33%\nGIW: +2 bars  $9.97  +0.00%\nGKOS: +1 bars  $107.66  +2.52%\nGL: +1 bars  $139.17  +1.99%\nGLBE: +1 bars  $30.85  +7.72%\nGLBS: +1 bars  $2.32  +18.46%\nGLDD: +1 bars  $17.00  +0.18%\nGLDG: +1 bars  $1.19  +8.18%\nGLE: +1 bars  $0.38  +17.12%\nGLIBA: +1 bars  $36.85  +1.04%\nC:\\D\\Python\\Phenomena\\backend\\update_prices.py:37: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).\n  cp.completed_at = datetime.utcnow()',
+                showLog: true
+            },
+            {
+                id: 'backfill_desc',
+                name: 'Backfill Descriptions',
+                status: 'idle',
+                description: 'Fetches and overwrites company descriptions from Yahoo Finance for all stocks.',
+                last_run: '30/03/2026, 03:20:53',
+                duration: '86m 15s',
+            },
+            {
+                id: 'seed_db',
+                name: 'Seed Database',
+                status: 'idle',
+                badges: ['DESTRUCTIVE'],
+                description: 'Repopulates the database from the tickers file with 2 years of history. Tickers are processed alphabetically. Use the Resume button to continue from the last completed ticker if interrupted.',
+                last_run: '29/03/2026, 02:37:44',
+                duration: '271m 39s',
+            },
+            {
+                id: 'update_fv',
+                name: 'Update FV Themes',
+                status: 'idle',
+                description: 'Re-scrapes Finviz and saves a dated snapshot to fv_themes_data/. The app automatically uses the most recent file.',
+                last_run: '29/03/2026, 01:05:59',
+                duration: '6m 44s',
+            },
+            {
+                id: 'update_eps',
+                name: 'Update EPS & Revenue',
+                status: 'idle',
+                description: 'Fetches quarterly EPS and Revenue (actuals + next-quarter estimates) for all stocks from Finvizfinance and Yahoo Finance. Resumes from last completed ticker if interrupted.',
+                last_run: '30/03/2026, 03:20:52',
+                duration: '175m 53s',
+                canResume: true
+            }
+        ];
+
+        function ManagerScreenshotView() {
+            return (
+                <div className="view-wrapper" style={{ padding: '32px 40px', maxWidth: '1700px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+
+                    {/* Header */}
+                    <div className="manager-header-info">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <span className="manager-header-title">DATA MANAGER</span>
+                            <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                                <span className="manager-header-subtitle">Run maintenance tasks to keep the database up to date.</span>
+                                <span className="manager-task-running">Task running</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Job Grid */}
+                    <div className="job-grid">
+                        {MOCK_JOBS.map(job => (
+                            <div key={job.id} className="job-card" style={{ borderLeft: job.status === 'running' ? '3px solid #fbbf24' : '1px solid var(--border)', paddingLeft: job.status === 'running' ? '16px' : '18px' }}>
+                                <div className="job-card-header">
+                                    <span className="job-title">{job.name}</span>
+                                    <div className="job-badges">
+                                        {job.badges && job.badges.map(b => (
+                                            <span key={b} className="job-badge destructive">{b}</span>
+                                        ))}
+                                        <span className={`job-badge ${job.status}`}>
+                                            {job.status === 'running' && <span style={{ display: 'inline-block', width: '8px', height: '8px', border: '1.5px solid rgba(251,191,36,0.3)', borderTopColor: '#fbbf24', borderRadius: '50%', animation: 'pulse 0.7s infinite' }}></span>}
+                                            {job.status.toUpperCase()}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="job-desc">{job.description}</div>
+
+                                {job.progress && (
+                                    <div className="job-progress-container">
+                                        <span className="job-progress-label">{job.progress.stage}</span>
+                                        <div className="job-progress-bar-bg">
+                                            <div className="job-progress-bar-fill" style={{ width: `${job.progress.pct}%` }}></div>
+                                        </div>
+                                        <span className="job-progress-text">{job.progress.current} / {job.progress.total} • {job.progress.pct}%</span>
+                                    </div>
+                                )}
+
+                                <div className="job-footer">
+                                    <div className="job-meta">
+                                        <span>Last run: {job.last_run}</span>
+                                        <span>Duration: {job.duration}</span>
+                                    </div>
+                                    <div className="job-actions">
+                                        <button className="btn-action">{job.showLog ? 'Hide Log' : 'Show Log'}</button>
+                                        {job.canResume && <button className="btn-action resume">Resume</button>}
+                                        <button className={`btn-action primary`} disabled={job.status === 'running'}>
+                                            {job.status === 'running' ? 'Running...' : 'Run Now'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {job.showLog && (
+                                    <div className="job-log">
+                                        {job.log}
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Settings Panels */}
+                    <div className="settings-panel">
+                        <div className="settings-title">FINVIZ SETTINGS</div>
+                        <div className="settings-desc">Paste your Finviz Elite API token to enable Pre-Market News. Find it at <i>finviz.com → API → Add Authentication</i>.</div>
+                        <input className="settings-input" defaultValue="46fa56f3-a704-4ac5-9277-1fc2086cde5c" />
+                        <button className="btn-action primary" style={{ padding: '7px 18px' }}>Save Token</button>
+                    </div>
+
+                    <div className="settings-panel">
+                        <div className="settings-title">BULKLIST MANAGER</div>
+                        <div className="settings-desc">Paste a comma-separated list of tickers to add to the Bulklist. Use <b>Load Current</b> to export the existing list into the box.</div>
+                        <textarea className="settings-textarea" placeholder="AAPL, MSFT, NVDA, TSLA, ..."></textarea>
+                        <div style={{ display: 'flex', gap: '10px' }}>
+                            <button className="btn-action primary" style={{ padding: '7px 18px' }}>Import Tickers</button>
+                            <button className="btn-action" style={{ padding: '7px 18px' }}>Load Current List</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- MOCK DATA FOR "NEWS" EXACTLY LIKE SCREENSHOT ---
+        const MOCK_NEWS = [
+            { source: 'GlobeNewswire', date: 'Apr 01', time: '09:30', title: "CARMAX CELEBRATES 22nd CONSECUTIVE YEAR AS ONE OF FORTUNE MAGAZINE'S 100 BEST COMPANIES TO WORK FOR..." },
+            { source: 'Business Wire', date: 'Apr 01', time: '09:30', title: "Gartner Announces Gartner Finance Symposium/Xpo 2026 in National Harbor" },
+            { source: 'The Wall Street Journal', date: 'Apr 01', time: '09:30', title: "Intel to Buy Apollo's Stake in Joint Ireland Chip Manufacturing Facility for $14.2 Billion" },
+            { source: 'Business Wire', date: 'Apr 01', time: '09:28', title: "LTC Declares Its Monthly Common Stock Cash Dividend for the Second Quarter of 2026" },
+            { source: 'PR Newswire', date: 'Apr 01', time: '09:30', title: "Renovion wins 2026 NewBeauty Award for \"Best Minimally Invasive Skin Tightening\"" },
+            { source: 'Barrons.com', date: 'Apr 01', time: '09:29', title: "Intel to Buy Back Apollo's Stake in Ireland Fab 34 for $14.2 Billion" },
+            { source: 'Barrons.com', date: 'Apr 01', time: '09:28', title: "Sandisk Had Its Best Quarter Ever. These 8 Stocks Just Had Their Estimates Raised." },
+            { source: 'TMX Newswire', date: 'Apr 01', time: '09:26', title: "Axiom Announces Manida Divestiture and Additional Tidewater Midstream and Infrastructure Ltd. Share Purchase" },
+            { source: 'PR Newswire', date: 'Apr 01', time: '09:26', title: "Sasol issues US dollar senior notes" },
+            { source: 'GuruFocus.com', date: 'Apr 01', time: '09:25', title: "Tesla Sees Strong Rebound in Europe Amid Broad Market Recovery" },
+            { source: 'GuruFocus.com', date: 'Apr 01', time: '09:24', title: "BofA Sends Alarming Message On Microsoft, Oracle and CoreWeave" },
+            { source: 'GuruFocus.com', date: 'Apr 01', time: '09:24', title: "IP Strategy Highlights Verse's $5M Raise as AI-Native Game Creation Enters the $200B Global Gaming Market" },
+            { source: 'GlobeNewswire', date: 'Apr 01', time: '09:23', title: "Tesla Is About To Roll Out Its Next FSD Update" },
+            { source: 'GlobeNewswire', date: 'Apr 01', time: '09:23', title: "Progyny Commemorates 10 Years of Redefining Women's Health and Family Building Benefits" },
+            { source: 'GuruFocus.com', date: 'Apr 01', time: '09:22', title: "Microsoft Is Doubling Down On AI Gaming" },
+            { source: 'GuruFocus.com', date: 'Apr 01', time: '09:21', title: "Beyond Meat Signals A Bigger Shift in Consumer Preferences" },
+            { source: 'Proactive', date: 'Apr 01', time: '09:20', title: "Alvopetro boosts Brazil gas sales volumes with expanded Bahia production" },
+            { source: 'ACCESSWIRE', date: 'Apr 01', time: '09:20', title: "Lexaria to Begin New Human Clinical Study in Hypertension" },
+            { source: 'GuruFocus.com', date: 'Apr 01', time: '09:19', title: "Microsoft Expands Singapore AI Infrastructure" },
+            { source: 'PR Newswire', date: 'Apr 01', time: '09:18', title: "Cango Inc. Completes US$65 Million Strategic Investment and Secures US$10 Million Convertible Note Financing to Strengthen Financial Position" },
+            { source: 'Proactive', date: 'Apr 01', time: '09:18', title: "Tiziana Life Sciences reports positive preclinical findings for intranasal anti-CD3 therapy in brain inflammation" },
+            { source: 'Business Wire', date: 'Apr 01', time: '09:17', title: "Michigan's Upper Peninsula 911 Authority Selects Tyler Technologies Enterprise CAD and Enterprise Mobile Solutions" },
+            { source: 'Barrons.com', date: 'Apr 01', time: '09:17', title: "Target and 5 More 'Dividend Aristocrats' to Own Now" },
+            { source: 'GuruFocus.com', date: 'Apr 01', time: '09:16', title: "Bassett Furniture Industries Inc (BSET) Q1 2026 Earnings Report Preview: What To Expect" },
+            { source: 'Investing.com', date: 'Apr 01', time: '09:16', title: "Western Digital rises as Bernstein upgrades shares on 'turbulent' pricing environment" },
+            { source: 'Proactive', date: 'Apr 01', time: '09:15', title: "US bank sees AstraZeneca HPP drug data as supportive of $2.6bn forecast with upside to $4.4bn despite mixed trial outcome" },
+            { source: 'GlobeNewswire', date: 'Apr 01', time: '09:15', title: "Algorithm Holdings to Announce Its Financial Results for the Full Year 2025" },
+            { source: 'Business Wire', date: 'Apr 01', time: '09:15', title: "Fortune Media Recognizes MetLife as a 'Fortune 100 Best Companies to Work For' for Fourth Consecutive Year" },
+            { source: 'Business Wire', date: 'Apr 01', time: '09:15', title: "Infleqtion Delivers Quantum Precision Timing for Mission-Critical Strategic Defense" },
+            { source: 'GlobeNewswire', date: 'Apr 01', time: '09:14', title: "Merit Medical Acquires View Point Medical, Inc., expanding the Merit Therapeutic Oncology Portfolio" }
+        ];
+
+        function NewsScreenshotView() {
+            return (
+                <div className="view-wrapper" style={{ padding: '24px 32px' }}>
+                    <div className="news-toolbar">
+                        <div className="news-pills">
+                            <button className="news-pill active">Full Feed</button>
+                            <button className="news-pill">Pre-Market</button>
+                        </div>
+                        <div className="news-actions">
+                            <button className="btn-action">↻ Refresh</button>
+                            <button className="btn-action">📋 Copy Tickers</button>
+                            <button className="btn-action">↓ Export</button>
+                        </div>
+                    </div>
+
+                    <div className="table-container" style={{ borderRadius: '6px', border: '1px solid var(--border)' }}>
+                        <table className="news-table-dense">
+                            <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
+                                <tr>
+                                    <th className="col-source">SOURCE</th>
+                                    <th className="col-time">TIME</th>
+                                    <th className="col-title">TITLE</th>
+                                </tr>
+                                <tr className="news-filter-row">
+                                    <td className="col-source"><input className="input-micro" placeholder="e.g. Reuters" style={{ width: '100%', textAlign: 'right', boxSizing: 'border-box' }} /></td>
+                                    <td className="col-time"></td>
+                                    <td className="col-title"><input className="input-micro" style={{ maxWidth: '300px' }} /></td>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {MOCK_NEWS.map((news, i) => (
+                                    <tr key={i}>
+                                        <td className="col-source">{news.source}</td>
+                                        <td className="col-time">
+                                            <span className="time-date">{news.date}</span>
+                                            {news.time}
+                                        </td>
+                                        <td className="col-title">{news.title}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- MOCK DATA FOR "CVR DETAIL" EXACTLY LIKE SCREENSHOT ---
+        const MOCK_CVR_DATA = [
+            { t: 'A', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'AA', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: null, r: 5, flags: ['R1'] },
+            { t: 'AACB', cvr: null, raw: 15, hi: null, fresh: null, c: 5, v: 10, r: null, flags: ['C4', 'V1', 'V2'] },
+            { t: 'AACG', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'AACI', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'AACIU', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: null, r: 5, flags: ['R1'] },
+            { t: 'AACOU', cvr: null, raw: 5, hi: null, fresh: 5, c: null, v: null, r: null, flags: ['C2'] },
+            { t: 'AAL', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: 5, r: null, flags: ['V2'] },
+            { t: 'AAME', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: null, r: 5, flags: ['R1'] },
+            { t: 'AAMI', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: null, r: 5, flags: ['R1'] },
+            { t: 'AAOI', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: 5, r: null, flags: ['V2'] },
+            { t: 'AAON', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'AAP', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: null, r: 5, flags: ['R1'] },
+            { t: 'AAPG', cvr: null, raw: 10, hi: null, fresh: null, c: null, v: 10, r: null, flags: ['V1', 'V2'] },
+            { t: 'AAPL', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'AARD', cvr: null, raw: 10, hi: null, fresh: null, c: null, v: 5, r: 5, flags: ['V2', 'R1'] },
+            { t: 'AAT', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: null, r: 5, flags: ['R1'] },
+            { t: 'AAUC', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'AB', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'ABAT', cvr: null, raw: null, hi: null, fresh: null, c: null, v: null, r: null, flags: [] },
+            { t: 'ABBV', cvr: null, raw: 10, hi: null, fresh: null, c: null, v: 5, r: 5, flags: ['V1', 'R1'] },
+            { t: 'ABCB', cvr: null, raw: 10, hi: null, fresh: null, c: null, v: 5, r: 5, flags: ['V1', 'R1'] },
+            { t: 'ABCL', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: null, r: 5, flags: ['R1'] },
+            { t: 'ABEO', cvr: null, raw: 5, hi: null, fresh: null, c: null, v: 5, r: null, flags: ['V2'] }
+        ];
+
+        const CVR_NUM_COLS = [
+            { k: 'cvr', l: 'CVR INT.' }, { k: 'raw', l: 'RAW COUNT' }, { k: 'hi', l: 'HI-CONF' },
+            { k: 'fresh', l: 'FRESH' }, { k: 'c', l: 'C' }, { k: 'v', l: 'V' }, { k: 'r', l: 'R' }
+        ];
+        const CVR_BOOL_COLS = ['C1', 'C2', 'C3', 'C4', 'C5', 'V1', 'V2', 'V3', 'V4', 'R1', 'R2', 'R3'];
+
+        function CVRDetailScreenshotView() {
+            const [showCount, setShowCount] = useState(50);
+            const [globalFilter, setGlobalFilter] = useState('');
+
+            const filtered = MOCK_CVR_DATA.filter(r =>
+                !globalFilter || r.t.toLowerCase().includes(globalFilter.toLowerCase())
+            );
+
+            return (
+                <div className="view-wrapper">
+                    {/* Header */}
+                    <div className="wl-header" style={{ marginBottom: 6 }}>
+                        <div>
+                            <div className="wl-title">CVR Component Detail</div>
+                            <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                Per-ticker breakdown of 12 active CVR components (C1-C5, V1-V4, R1-R3). Fresh = fired in last 3 days.
+                            </div>
+                        </div>
+                        <button className="btn-copy">📋 Copy Tickers</button>
+                    </div>
+
+                    {/* Toolbar */}
+                    <div className="toolbar" style={{ marginBottom: '14px' }}>
+                        <div className="toolbar-left">
+                            <span className="toolbar-text">SHOW</span>
+                            <select className="input-dark" style={{ width: '65px' }} value={showCount} onChange={e => setShowCount(Number(e.target.value))}>
+                                <option value={50}>50</option>
+                                <option value={100}>100</option>
+                            </select>
+                            <span className="toolbar-text">5515 TICKERS</span>
+
+                            <div className="pagination-ctrl">
+                                <button className="btn-page" disabled>‹</button>
+                                <span className="toolbar-text">1 / 111</span>
+                                <button className="btn-page">›</button>
+                            </div>
+                        </div>
+                        <div className="toolbar-right">
+                            <span className="toolbar-text">GLOBAL:</span>
+                            <input
+                                className="input-dark"
+                                placeholder="Ticker..."
+                                style={{ width: '160px' }}
+                                value={globalFilter}
+                                onChange={e => setGlobalFilter(e.target.value)}
+                            />
+                        </div>
+                    </div>
+
+                    {/* Main Table */}
+                    <div className="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style={{ textAlign: 'left', width: '100px' }}>
+                                        <div className="th-stack">
+                                            <div style={{ height: '20px' }}></div> {/* Spacer for Min/Max row */}
+                                            <div className="th-title active">TICKER ▲</div>
+                                        </div>
+                                    </th>
+
+                                    {/* Numeric Columns with Min/Max */}
+                                    {CVR_NUM_COLS.map(c => (
+                                        <th key={c.k} style={{ textAlign: 'right' }}>
+                                            <div className="th-stack">
+                                                <div className="filter-row" style={{ justifyContent: 'flex-end' }}>
+                                                    <input className="input-micro" style={{ maxWidth: '32px' }} placeholder="Min" />
+                                                    <input className="input-micro" style={{ maxWidth: '32px' }} placeholder="Max" />
+                                                </div>
+                                                <div className="th-title" style={{ justifyContent: 'flex-end' }}>{c.l}</div>
+                                            </div>
+                                        </th>
+                                    ))}
+
+                                    {/* Boolean Columns (No Min/Max) */}
+                                    {CVR_BOOL_COLS.map(c => (
+                                        <th key={c} style={{ textAlign: 'center', width: '28px', paddingLeft: '2px', paddingRight: '2px' }}>
+                                            <div className="th-stack">
+                                                <div style={{ height: '20px' }}></div> {/* Spacer */}
+                                                <div className="th-title" style={{ justifyContent: 'center' }}>{c}</div>
+                                            </div>
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {filtered.map((r, i) => (
+                                    <tr key={i}>
+                                        <td className="ticker-col">{r.t}</td>
+
+                                        {/* Numeric Data */}
+                                        {CVR_NUM_COLS.map(c => (
+                                            <td key={c.k} className="numeric">
+                                                <span className={r[c.k] === null ? 'cvr-val-empty' : 'cvr-val-num'}>
+                                                    {r[c.k] === null ? '---' : r[c.k]}
+                                                </span>
+                                            </td>
+                                        ))}
+
+                                        {/* Boolean Checkmarks */}
+                                        {CVR_BOOL_COLS.map(c => (
+                                            <td key={c} className="text-center">
+                                                {r.flags.includes(c) ? <span className="cvr-check">✓</span> : null}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- Main App Setup ---
+        function App() {
+            // Start directly on CVR Detail to show the preview
+            const [view, setView] = useState('cvr');
+
+            return (
+                <React.Fragment>
+                    <header className="app-header">
+                        <div className="app-title">Phenomena <span style={{ color: 'var(--accent)', fontWeight: 400 }}>Terminal</span></div>
+                        <nav className="nav">
+                            <button className={`nav-btn ${view === 'watchlist' ? 'active' : ''}`} onClick={() => setView('watchlist')}>Watchlist</button>
+                            <button className={`nav-btn ${view === 'themes' ? 'active' : ''}`} onClick={() => setView('themes')}>FV Themes</button>
+                            <button className={`nav-btn ${view === 'mythemes' ? 'active' : ''}`} onClick={() => setView('mythemes')}>My Themes</button>
+                            <button className={`nav-btn ${view === 'manager' ? 'active' : ''}`} onClick={() => setView('manager')}>Manager</button>
+                            <button className={`nav-btn ${view === 'treemap' ? 'active' : ''}`} onClick={() => setView('treemap')}>Treemap</button>
+                            <button className={`nav-btn ${view === 'news' ? 'active' : ''}`} onClick={() => setView('news')}>News</button>
+                            <button className={`nav-btn ${view === 'bulklist' ? 'active' : ''}`} onClick={() => setView('bulklist')}>Bulklist</button>
+                            <button className={`nav-btn ${view === 'cvr' ? 'active' : ''}`} onClick={() => setView('cvr')}>CVR Detail</button>
+                            <button className={`nav-btn ${view === 'assessed' ? 'active' : ''}`} onClick={() => setView('assessed')}>Assessed News</button>
+                        </nav>
+                    </header>
+                    <main className="app-content">
+                        {view === 'cvr' && <CVRDetailScreenshotView />}
+                        {view === 'news' && <NewsScreenshotView />}
+                        {view === 'manager' && <ManagerScreenshotView />}
+                        {view === 'themes' && <ThemesScreenshotView />}
+                        {view === 'watchlist' && <div className="loading" style={{ marginTop: '40px' }}>Watchlist hidden in this preview.</div>}
+                        {view === 'mythemes' && <div className="loading" style={{ marginTop: '40px' }}>My Themes hidden in this preview.</div>}
+                        {view === 'treemap' && <div className="loading" style={{ marginTop: '40px' }}>Treemap hidden in this preview.</div>}
+                        {view === 'bulklist' && <div className="loading" style={{ marginTop: '40px' }}>Bulklist hidden in this preview.</div>}
+                        {view === 'assessed' && <div className="loading" style={{ marginTop: '40px' }}>Assessed News hidden in this preview.</div>}
+                    </main>
+                </React.Fragment>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
