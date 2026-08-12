@@ -2,7 +2,16 @@
   "permissions": {
     "allow": [
       "Bash(find /c/D/Python/Phenomena -name *.sql -o -name *migration* -o -name *alembic*)",
-      "Bash(ls c:/D/Python/Phenomena/backend/backfill*.py)"
+      "Bash(ls c:/D/Python/Phenomena/backend/backfill*.py)",
+      "PowerShell(cd c:\\\\D\\\\Python\\\\Phenomena; $tickers = \\(Get-Content tickers_to_add.txt\\).Split\\(' '\\); python -m backend.add_tickers @tickers)",
+      "PowerShell(Get-Process python -ErrorAction SilentlyContinue)",
+      "PowerShell(Get-WmiObject Win32_Process -Filter \"Name='python.exe'\")",
+      "PowerShell(Stop-Process -Id 20092 -Force)",
+      "PowerShell(netstat -ano)",
+      "PowerShell(Invoke-RestMethod \"http://localhost:8000/api/user-themes\")",
+      "PowerShell(Invoke-RestMethod \"http://localhost:8001/api/user-themes\")",
+      "PowerShell(Invoke-RestMethod -Method POST -Uri \"http://localhost:8001/api/user-themes/1/tickers/bulk\" -ContentType \"application/json\" -Body '{\"tickers\":[\"AAPL\",\"MSFT\",\"GOOGL\",\"AAPL\"]}')",
+      "PowerShell(Invoke-RestMethod -Method POST -Uri \"http://localhost:8001/api/user-themes/1/tickers/bulk\" -ContentType \"application/json\" -Body '{\"tickers\":[\"AAPL\",\"MSFT\"]}')"
     ]
   }
 }

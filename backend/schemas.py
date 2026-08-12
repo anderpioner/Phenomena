@@ -42,6 +42,24 @@ class StockList(StockBase):
     rev_growth_q2: Optional[float] = None
     rev_growth_q3: Optional[float] = None
     rev_growth_q4: Optional[float] = None
+    eps_growth_q1: Optional[float] = None
+    eps_growth_q2: Optional[float] = None
+    eps_growth_q3: Optional[float] = None
+    eps_growth_q4: Optional[float] = None
+    move: Optional[float] = None
+    ema8: Optional[float] = None
+    rate_ema8: Optional[float] = None
+    sma10v: Optional[float] = None
+    sma20v: Optional[float] = None
+    sma50v: Optional[float] = None
+    vol_ratio: Optional[float] = None
+    c1: Optional[bool] = None
+    c2: Optional[bool] = None
+    c3: Optional[bool] = None
+    c4: Optional[bool] = None
+    v1: Optional[bool] = None
+    v2: Optional[bool] = None
+    r1: Optional[bool] = None
 
     class Config:
         orm_mode = True
@@ -100,6 +118,14 @@ class BulkListOut(BaseModel):
 
 class BulkListImport(BaseModel):
     tickers: List[str]
+
+class BulkTickerAdd(BaseModel):
+    tickers: List[str]
+
+class BulkTickerResult(BaseModel):
+    added: int
+    skipped: int
+    tickers_added: List[str]
 
 class UserThemeOut(BaseModel):
     id: int

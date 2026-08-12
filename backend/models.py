@@ -33,6 +33,13 @@ class Stock(Base):
     vol_ratio = Column(Float, nullable=True)
     v2 = Column(Boolean, nullable=True)
     r1 = Column(Boolean, nullable=True)
+    c1_date = Column(Date, nullable=True)
+    c2_date = Column(Date, nullable=True)
+    c3_date = Column(Date, nullable=True)
+    c4_date = Column(Date, nullable=True)
+    v1_date = Column(Date, nullable=True)
+    v2_date = Column(Date, nullable=True)
+    r1_date = Column(Date, nullable=True)
 
     history = relationship("StockHistory", back_populates="stock", cascade="all, delete")
 
@@ -128,6 +135,26 @@ class BulkList(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     ticker = Column(String, unique=True, nullable=False, index=True)
+
+class ThemeRankHistory(Base):
+    __tablename__ = "theme_rank_history"
+    __table_args__ = (UniqueConstraint("date", "theme_name", name="uq_trh_date_theme"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(Date, nullable=False, index=True)
+    theme_name = Column(String, nullable=False, index=True)
+    rank = Column(Integer, nullable=False)
+    avg_change = Column(Float, nullable=False)
+
+class SubthemeRankHistory(Base):
+    __tablename__ = "subtheme_rank_history"
+    __table_args__ = (UniqueConstraint("date", "subtheme_code", name="uq_srh_date_code"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(Date, nullable=False, index=True)
+    subtheme_code = Column(String, nullable=False, index=True)
+    rank = Column(Integer, nullable=False)
+    avg_change = Column(Float, nullable=False)
 
 class StockEpsRevenue(Base):
     __tablename__ = "stock_eps_revenue"

@@ -221,17 +221,23 @@ def _recalculate_r1(db):
         for d in common_dates
     }
 
+    today = date.today()
+    existing_r1_dates = {
+        s.id: s.r1_date
+        for s in db.query(Stock.id, Stock.r1_date).all()
+    }
+
     # Evaluate each stock
     true_count = 0
     evaluated  = 0
     for stock_id, ticker in id_to_ticker.items():
         if ticker in R1_BENCHMARKS:
-            db.query(Stock).filter(Stock.id == stock_id).update({"r1": None})
+            db.query(Stock).filter(Stock.id == stock_id).update({"r1": None, "r1_date": None})
             continue
 
         move_series = _compute_move_series(by_sid.get(stock_id, []))
         if not move_series:
-            db.query(Stock).filter(Stock.id == stock_id).update({"r1": None})
+            db.query(Stock).filter(Stock.id == stock_id).update({"r1": None, "r1_date": None})
             continue
 
         hits = sum(
@@ -241,7 +247,8 @@ def _recalculate_r1(db):
             and move_series[d] > thresholds[d]['max']
         )
         r1 = bool(hits >= R1_MIN_HITS)
-        db.query(Stock).filter(Stock.id == stock_id).update({"r1": r1})
+        new_date = (existing_r1_dates.get(stock_id) or today) if r1 else None
+        db.query(Stock).filter(Stock.id == stock_id).update({"r1": r1, "r1_date": new_date})
         if r1:
             true_count += 1
         evaluated += 1
@@ -253,18 +260,22 @@ def _recalculate_r1(db):
 
 def _recalculate_v2(db):
     """Cross-sectional V2: top 35th percentile of stored vol_ratio."""
-    rows = db.query(Stock.id, Stock.vol_ratio).all()
+    today = date.today()
+    rows = db.query(Stock.id, Stock.vol_ratio, Stock.v2_date).all()
     ratios = {r.id: r.vol_ratio for r in rows if r.vol_ratio is not None}
+    existing_dates = {r.id: r.v2_date for r in rows}
 
     if not ratios:
         return
 
     threshold = pd.Series(list(ratios.values())).quantile(0.65)
     for stock_id, ratio in ratios.items():
-        db.query(Stock).filter(Stock.id == stock_id).update({"v2": bool(ratio >= threshold)})
+        is_true = bool(ratio >= threshold)
+        new_date = (existing_dates.get(stock_id) or today) if is_true else None
+        db.query(Stock).filter(Stock.id == stock_id).update({"v2": is_true, "v2_date": new_date})
     missing_ids = {r.id for r in rows} - set(ratios.keys())
     for stock_id in missing_ids:
-        db.query(Stock).filter(Stock.id == stock_id).update({"v2": None})
+        db.query(Stock).filter(Stock.id == stock_id).update({"v2": None, "v2_date": None})
     db.commit()
     true_count = sum(1 for v in ratios.values() if v >= threshold)
     print(f"  V2 updated: {true_count} TRUE out of {len(ratios)} tickers (threshold={threshold:.2f})")
@@ -289,6 +300,34 @@ def _insert_history_df(db, stock, df: pd.DataFrame):
     ])
 
 
+_BOOL_DATE_FIELDS = [
+    ('c1', 'c1_date'),
+    ('c2', 'c2_date'),
+    ('c3', 'c3_date'),
+    ('c4', 'c4_date'),
+    ('v1', 'v1_date'),
+]
+
+
+def _update_trigger_dates(stock, params: dict, today: date):
+    """Maintain trigger-date columns for boolean indicators.
+
+    Rule:
+      - Indicator just became True (or date was NULL): stamp today.
+      - Indicator still True and date already set: keep the existing date
+        (records when the current True-streak started).
+      - Indicator is False/None: clear the date.
+    """
+    for flag, date_field in _BOOL_DATE_FIELDS:
+        val = params.get(flag)
+        if val:
+            if getattr(stock, date_field) is None:
+                setattr(stock, date_field, today)
+            # else: already stamped — leave it unchanged
+        else:
+            setattr(stock, date_field, None)
+
+
 def _refresh_indicators(db, stock) -> dict:
     """Load last INDICATOR_LOOKBACK rows, recompute all indicators, update the stock object."""
     rows = (
@@ -302,6 +341,7 @@ def _refresh_indicators(db, stock) -> dict:
     if params:
         for field, val in params.items():
             setattr(stock, field, val)
+        _update_trigger_dates(stock, params, date.today())
     return params
 
 

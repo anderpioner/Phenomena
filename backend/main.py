@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
+from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, Request
+from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
@@ -43,10 +44,23 @@ with database.engine.connect() as conn:
         "ALTER TABLE stocks ADD COLUMN r1 INTEGER",
         "ALTER TABLE stocks ADD COLUMN c4 INTEGER",
         "ALTER TABLE stocks ADD COLUMN name TEXT",
+        "ALTER TABLE stocks ADD COLUMN c1_date TEXT",
+        "ALTER TABLE stocks ADD COLUMN c2_date TEXT",
+        "ALTER TABLE stocks ADD COLUMN c3_date TEXT",
+        "ALTER TABLE stocks ADD COLUMN c4_date TEXT",
+        "ALTER TABLE stocks ADD COLUMN v1_date TEXT",
+        "ALTER TABLE stocks ADD COLUMN v2_date TEXT",
+        "ALTER TABLE stocks ADD COLUMN r1_date TEXT",
         "CREATE TABLE IF NOT EXISTS bulklist (id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT UNIQUE NOT NULL)",
         "CREATE TABLE IF NOT EXISTS news_items (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT UNIQUE NOT NULL, ticker TEXT NOT NULL, source TEXT, pub_dt TEXT NOT NULL, title TEXT NOT NULL, fetched_at TEXT)",
         "CREATE INDEX IF NOT EXISTS ix_news_items_pub_dt ON news_items (pub_dt)",
         "CREATE INDEX IF NOT EXISTS ix_news_items_ticker ON news_items (ticker)",
+        "CREATE TABLE IF NOT EXISTS theme_rank_history (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, theme_name TEXT NOT NULL, rank INTEGER NOT NULL, avg_change REAL NOT NULL, UNIQUE(date, theme_name))",
+        "CREATE INDEX IF NOT EXISTS ix_trh_date ON theme_rank_history (date)",
+        "CREATE INDEX IF NOT EXISTS ix_trh_name ON theme_rank_history (theme_name)",
+        "CREATE TABLE IF NOT EXISTS subtheme_rank_history (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, subtheme_code TEXT NOT NULL, rank INTEGER NOT NULL, avg_change REAL NOT NULL, UNIQUE(date, subtheme_code))",
+        "CREATE INDEX IF NOT EXISTS ix_srh_date ON subtheme_rank_history (date)",
+        "CREATE INDEX IF NOT EXISTS ix_srh_code ON subtheme_rank_history (subtheme_code)",
     ]:
         try:
             conn.execute(text(col_def))
@@ -162,6 +176,26 @@ job_registry = {
         "name": "Update EPS & Revenue",
         "description": "Fetches quarterly EPS and Revenue (actuals + next-quarter estimates) for all stocks from Finvizfinance and Yahoo Finance. Resumes from last completed ticker if interrupted.",
         "command": [sys.executable, "-u", "update_eps_revenue.py"],
+        "warning": None,
+        "status": "idle",
+        "output": None,
+        "progress": None,
+    },
+    "backfill_rank_history": {
+        "id": "backfill_rank_history",
+        "name": "Backfill Theme Rank History",
+        "description": "Derives historical subtheme rank positions from stock_history data (last ~22 trading days). Run once after seeding, then use 'Snapshot Theme Ranks' daily.",
+        "command": [sys.executable, "-u", "backfill_rank_history.py"],
+        "warning": None,
+        "status": "idle",
+        "output": None,
+        "progress": None,
+    },
+    "snapshot_rank_history": {
+        "id": "snapshot_rank_history",
+        "name": "Snapshot Theme Ranks",
+        "description": "Records today's subtheme rank positions from current daily_change values. Run this after each price update.",
+        "command": [sys.executable, "-u", "snapshot_rank_history.py"],
         "warning": None,
         "status": "idle",
         "output": None,
@@ -315,10 +349,14 @@ def _attach_revenue_growth(stocks: list, db: Session) -> list:
     )
 
     growth_by_ticker = {}
+    eps_by_ticker = {}
     for row in rows:
-        values = growth_by_ticker.setdefault(row.ticker, [])
-        if len(values) < 4:
-            values.append(row.revenue_yoy)
+        rev_values = growth_by_ticker.setdefault(row.ticker, [])
+        if len(rev_values) < 4:
+            rev_values.append(row.revenue_yoy)
+        eps_values = eps_by_ticker.setdefault(row.ticker, [])
+        if len(eps_values) < 4:
+            eps_values.append(row.eps_yoy)
 
     for stock in stocks:
         ordered_growth = list(reversed(growth_by_ticker.get(stock.ticker, [])))
@@ -328,12 +366,31 @@ def _attach_revenue_growth(stocks: list, db: Session) -> list:
         stock.rev_growth_q3 = padded_growth[2]
         stock.rev_growth_q4 = padded_growth[3]
 
+        ordered_eps = list(reversed(eps_by_ticker.get(stock.ticker, [])))
+        padded_eps = [None] * (4 - len(ordered_eps)) + ordered_eps
+        stock.eps_growth_q1 = padded_eps[0]
+        stock.eps_growth_q2 = padded_eps[1]
+        stock.eps_growth_q3 = padded_eps[2]
+        stock.eps_growth_q4 = padded_eps[3]
+
     return stocks
 
 
 @app.get("/api/stocks", response_model=List[schemas.StockList])
 def read_stocks(skip: int = 0, limit: int = 100, db: Session = Depends(database.get_db)):
     stocks = db.query(models.Stock).offset(skip).limit(limit).all()
+    return _attach_revenue_growth(stocks, db)
+
+
+class TickerListBody(BaseModel):
+    tickers: List[str]
+
+@app.post("/api/stocks/by-tickers", response_model=List[schemas.StockList])
+def stocks_by_tickers(body: TickerListBody, db: Session = Depends(database.get_db)):
+    tickers = [t.strip().upper() for t in body.tickers if t.strip()]
+    if not tickers:
+        return []
+    stocks = db.query(models.Stock).filter(models.Stock.ticker.in_(tickers)).all()
     return _attach_revenue_growth(stocks, db)
 
 @app.get("/api/stocks/{stock_id}", response_model=schemas.Stock)
@@ -469,6 +526,25 @@ def add_ticker_to_subtheme(theme_id: int, sub_id: int, body: schemas.UserTickerA
     db.refresh(entry)
     return entry
 
+@app.post("/api/user-themes/{theme_id}/subthemes/{sub_id}/tickers/bulk", response_model=schemas.BulkTickerResult)
+def bulk_add_tickers_to_subtheme(theme_id: int, sub_id: int, body: schemas.BulkTickerAdd, db: Session = Depends(database.get_db)):
+    sub = db.query(models.UserSubtheme).filter(models.UserSubtheme.id == sub_id, models.UserSubtheme.theme_id == theme_id).first()
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subtheme not found")
+    existing = {r.ticker for r in db.query(models.UserSubthemeTicker).filter(models.UserSubthemeTicker.subtheme_id == sub_id).all()}
+    added, skipped, tickers_added = 0, 0, []
+    for raw in body.tickers:
+        ticker = raw.upper().strip()
+        if not ticker or ticker in existing:
+            skipped += 1
+            continue
+        db.add(models.UserSubthemeTicker(subtheme_id=sub_id, ticker=ticker))
+        existing.add(ticker)
+        tickers_added.append(ticker)
+        added += 1
+    db.commit()
+    return {"added": added, "skipped": skipped, "tickers_added": tickers_added}
+
 @app.delete("/api/user-themes/{theme_id}/subthemes/{sub_id}/tickers/{ticker}", status_code=204)
 def remove_ticker_from_subtheme(theme_id: int, sub_id: int, ticker: str, db: Session = Depends(database.get_db)):
     entry = db.query(models.UserSubthemeTicker).join(models.UserSubtheme).filter(
@@ -497,6 +573,24 @@ def add_ticker_to_theme(theme_id: int, body: schemas.UserTickerAdd, db: Session 
     db.commit()
     db.refresh(entry)
     return entry
+
+@app.post("/api/user-themes/{theme_id}/tickers/bulk", response_model=schemas.BulkTickerResult)
+def bulk_add_tickers_to_theme(theme_id: int, body: schemas.BulkTickerAdd, db: Session = Depends(database.get_db)):
+    if not db.query(models.UserTheme).filter(models.UserTheme.id == theme_id).first():
+        raise HTTPException(status_code=404, detail="Theme not found")
+    existing = {r.ticker for r in db.query(models.UserThemeTicker).filter(models.UserThemeTicker.theme_id == theme_id).all()}
+    added, skipped, tickers_added = 0, 0, []
+    for raw in body.tickers:
+        ticker = raw.upper().strip()
+        if not ticker or ticker in existing:
+            skipped += 1
+            continue
+        db.add(models.UserThemeTicker(theme_id=theme_id, ticker=ticker))
+        existing.add(ticker)
+        tickers_added.append(ticker)
+        added += 1
+    db.commit()
+    return {"added": added, "skipped": skipped, "tickers_added": tickers_added}
 
 @app.delete("/api/user-themes/{theme_id}/tickers/{ticker}", status_code=204)
 def remove_ticker_from_theme(theme_id: int, ticker: str, db: Session = Depends(database.get_db)):
@@ -626,8 +720,34 @@ def get_themes_treemap(db: Session = Depends(database.get_db)):
     }
 
 
+def _fresh_cutoff(db) -> "date | None":
+    """Return the earliest of the 3 most recent trading dates in stock_history."""
+    from sqlalchemy import distinct as sa_distinct
+    from datetime import date as _date
+    rows = (
+        db.query(models.StockHistory.date)
+        .distinct()
+        .order_by(models.StockHistory.date.desc())
+        .limit(3)
+        .all()
+    )
+    if len(rows) < 3:
+        return None
+    return min(r[0] for r in rows)
+
+
+def _fresh_score(s, cutoff) -> "int | None":
+    """Count how many CVR indicator trigger-dates fall within the last 3 trading days."""
+    if cutoff is None:
+        return None
+    dates = [s.c1_date, s.c2_date, s.c3_date, s.c4_date, s.v1_date, s.v2_date, s.r1_date]
+    score = sum(1 for d in dates if d is not None and d >= cutoff)
+    return score or None
+
+
 @app.get("/api/cvr")
 def get_cvr(db: Session = Depends(database.get_db)):
+    cutoff = _fresh_cutoff(db)
     stocks = db.query(models.Stock).order_by(models.Stock.ticker).all()
     result = []
     for s in stocks:
@@ -635,9 +755,9 @@ def get_cvr(db: Session = Depends(database.get_db)):
         v1, v2, v3, v4     = s.v1, s.v2, None, None
         r1, r2, r3         = s.r1, None, None
 
-        c = 5 * sum(1 for x in [c1, c2, c3, c4, c5] if x)
-        v = 5 * sum(1 for x in [v1, v2, v3, v4]     if x)
-        r = 5 * sum(1 for x in [r1, r2, r3]          if x)
+        c = sum(1 for x in [c1, c2, c3, c4, c5] if x)
+        v = sum(1 for x in [v1, v2, v3, v4]     if x)
+        r = sum(1 for x in [r1, r2, r3]          if x)
 
         raw_count = c + v + r
 
@@ -646,7 +766,7 @@ def get_cvr(db: Session = Depends(database.get_db)):
             "cvr_int":   None,
             "raw_count": raw_count or None,
             "hi_conf":   None,
-            "fresh":     None,
+            "fresh":     _fresh_score(s, cutoff),
             "c":         c or None,
             "v":         v or None,
             "r":         r or None,
@@ -685,8 +805,16 @@ def remove_from_bulklist(ticker: str, db: Session = Depends(database.get_db)):
     db.commit()
 
 
+@app.delete("/api/bulklist", status_code=200)
+def clear_bulklist(db: Session = Depends(database.get_db)):
+    deleted = db.query(models.BulkList).delete()
+    db.commit()
+    return {"deleted": deleted}
+
+
 @app.get("/api/bulklist/cvr")
 def get_bulklist_cvr(db: Session = Depends(database.get_db)):
+    cutoff = _fresh_cutoff(db)
     bulk_tickers = {row.ticker for row in db.query(models.BulkList).all()}
     stocks = db.query(models.Stock).filter(models.Stock.ticker.in_(bulk_tickers)).order_by(models.Stock.ticker).all()
     result = []
@@ -695,16 +823,16 @@ def get_bulklist_cvr(db: Session = Depends(database.get_db)):
         v1, v2, v3, v4     = s.v1, s.v2, None, None
         r1, r2, r3         = s.r1, None, None
 
-        c = 5 * sum(1 for x in [c1, c2, c3, c4, c5] if x)
-        v = 5 * sum(1 for x in [v1, v2, v3, v4]     if x)
-        r = 5 * sum(1 for x in [r1, r2, r3]          if x)
+        c = sum(1 for x in [c1, c2, c3, c4, c5] if x)
+        v = sum(1 for x in [v1, v2, v3, v4]     if x)
+        r = sum(1 for x in [r1, r2, r3]          if x)
 
         result.append({
             "ticker":    s.ticker,
             "cvr_int":   None,
             "raw_count": (c + v + r) or None,
             "hi_conf":   None,
-            "fresh":     None,
+            "fresh":     _fresh_score(s, cutoff),
             "c":         c or None,
             "v":         v or None,
             "r":         r or None,
@@ -779,7 +907,7 @@ def get_bulklist_news(db: Session = Depends(database.get_db)):
 
 
 @app.get("/api/themes")
-def get_themes():
+def get_themes(db: Session = Depends(database.get_db)):
     csv_path = get_latest_themes_csv()
     themes: dict = {}
     with open(csv_path, newline='', encoding='utf-8') as f:
@@ -795,7 +923,202 @@ def get_themes():
             if theme_name not in themes:
                 themes[theme_name] = {'name': theme_name, 'subthemes': []}
             themes[theme_name]['subthemes'].append(subtheme)
+
+    stock_map = {s.ticker: (s.daily_change, s.move) for s in db.query(models.Stock).all()}
+    for theme in themes.values():
+        for sub in theme['subthemes']:
+            changes = [stock_map[t][0] for t in sub['tickers'] if t in stock_map and stock_map[t][0] is not None]
+            moves   = [stock_map[t][1] for t in sub['tickers'] if t in stock_map and stock_map[t][1] is not None]
+            sub['avg_change'] = round(sum(changes) / len(changes), 2) if changes else None
+            sub['avg_move']   = round(sum(moves)   / len(moves),   4) if moves   else None
+
     return list(themes.values())
+
+
+# --- Theme Rank History ---
+
+def _load_subtheme_tickers_from_csv() -> dict:
+    """Return {subtheme_code: [ticker, ...]} from the latest FV themes CSV."""
+    csv_path = get_latest_themes_csv()
+    result = {}
+    with open(csv_path, newline='', encoding='utf-8') as f:
+        for row in csv.DictReader(f):
+            result[row['subtheme_code']] = row['tickers'].split()
+    return result
+
+
+@app.get("/api/themes/theme-rank-history")
+def get_theme_rank_history(db: Session = Depends(database.get_db)):
+    """Return last 20 daily rank snapshots for every theme (for the rank chart)."""
+    rows = (
+        db.query(models.ThemeRankHistory)
+        .order_by(models.ThemeRankHistory.date)
+        .all()
+    )
+    result: dict = {}
+    for r in rows:
+        result.setdefault(r.theme_name, []).append({
+            "date": r.date.isoformat() if hasattr(r.date, 'isoformat') else str(r.date),
+            "rank": r.rank,
+            "avg_change": r.avg_change,
+        })
+    for name in result:
+        result[name] = result[name][-20:]
+    return result
+
+
+@app.get("/api/themes/accumulated-returns")
+def get_theme_accumulated_returns(db: Session = Depends(database.get_db)):
+    """Compute 3/5/10/20-day accumulated returns per theme from stock_history close prices."""
+    from sqlalchemy import text as sa_text
+
+    # theme → unique tickers
+    csv_path = get_latest_themes_csv()
+    theme_tickers: dict = {}
+    with open(csv_path, newline='', encoding='utf-8') as f:
+        for row in csv.DictReader(f):
+            theme_name = row['subtheme_name'].split(' - ', 1)[0].strip()
+            theme_tickers.setdefault(theme_name, set()).update(row['tickers'].split())
+    all_tickers = set(t for ts in theme_tickers.values() for t in ts)
+
+    # Last 22 distinct trading dates (ascending)
+    date_rows = db.execute(
+        sa_text("SELECT DISTINCT date FROM stock_history ORDER BY date DESC LIMIT 22")
+    ).fetchall()
+    dates = sorted(str(r[0]) for r in date_rows)
+    if len(dates) < 3:
+        return []
+
+    # stock_id → ticker
+    stocks = db.query(models.Stock.id, models.Stock.ticker).filter(models.Stock.ticker.in_(all_tickers)).all()
+    id_to_ticker = {s.id: s.ticker for s in stocks}
+
+    # Fetch close prices for the relevant dates and tickers
+    history = (
+        db.query(models.StockHistory.stock_id, models.StockHistory.date, models.StockHistory.close)
+        .filter(
+            models.StockHistory.stock_id.in_(id_to_ticker.keys()),
+            models.StockHistory.date.in_(dates),
+        )
+        .all()
+    )
+
+    # {ticker: {date_str: close}}
+    closes: dict = {}
+    for stock_id, date, close in history:
+        ticker = id_to_ticker.get(stock_id)
+        if ticker and close:
+            closes.setdefault(ticker, {})[str(date)] = close
+
+    PERIODS = [3, 5, 10, 20]
+    result = []
+    for theme_name, tickers in theme_tickers.items():
+        row = {"name": theme_name}
+        for p in PERIODS:
+            if len(dates) < p + 1:
+                row[f"d{p}"] = None
+                continue
+            end_date = dates[-1]
+            start_date = dates[-(p + 1)]
+            returns = []
+            for ticker in tickers:
+                tc = closes.get(ticker, {})
+                c_end = tc.get(end_date)
+                c_start = tc.get(start_date)
+                if c_end and c_start and c_start != 0:
+                    returns.append((c_end - c_start) / c_start * 100)
+            row[f"d{p}"] = round(sum(returns) / len(returns), 2) if returns else None
+        result.append(row)
+
+    result.sort(key=lambda x: x.get("d5") or 0, reverse=True)
+    return result
+
+
+@app.get("/api/themes/{theme_name}/subtheme-rank-histories")
+def get_subtheme_rank_histories(theme_name: str, db: Session = Depends(database.get_db)):
+    """Return last 20 daily rank snapshots for every subtheme in a given theme."""
+    csv_path = get_latest_themes_csv()
+    codes_in_theme = []
+    with open(csv_path, newline='', encoding='utf-8') as f:
+        for row in csv.DictReader(f):
+            tn = row['subtheme_name'].split(' - ', 1)[0].strip()
+            if tn == theme_name:
+                codes_in_theme.append(row['subtheme_code'])
+    if not codes_in_theme:
+        return {}
+    rows = (
+        db.query(models.SubthemeRankHistory)
+        .filter(models.SubthemeRankHistory.subtheme_code.in_(codes_in_theme))
+        .order_by(models.SubthemeRankHistory.date)
+        .all()
+    )
+    result: dict = {}
+    for r in rows:
+        result.setdefault(r.subtheme_code, []).append({
+            "date": r.date.isoformat() if hasattr(r.date, 'isoformat') else str(r.date),
+            "rank": r.rank,
+            "avg_change": r.avg_change,
+        })
+    # Keep only the most recent 20 per subtheme
+    for code in result:
+        result[code] = result[code][-20:]
+    return result
+
+
+@app.post("/api/themes/snapshot-ranks")
+def snapshot_ranks_today(db: Session = Depends(database.get_db)):
+    """Record today's theme and subtheme rank positions from current daily_change values."""
+    from datetime import date as _date
+    today = _date.today()
+    csv_path = get_latest_themes_csv()
+    stock_map = {s.ticker: s.daily_change for s in db.query(models.Stock).all()}
+
+    # --- Subtheme ranks ---
+    subtheme_tickers = _load_subtheme_tickers_from_csv()
+    sub_avgs = []
+    for code, tickers in subtheme_tickers.items():
+        changes = [stock_map[t] for t in tickers if t in stock_map and stock_map[t] is not None]
+        if changes:
+            sub_avgs.append((code, sum(changes) / len(changes)))
+    sub_avgs.sort(key=lambda x: x[1], reverse=True)
+    for rank, (code, avg) in enumerate(sub_avgs, 1):
+        existing = (
+            db.query(models.SubthemeRankHistory)
+            .filter(models.SubthemeRankHistory.date == today, models.SubthemeRankHistory.subtheme_code == code)
+            .first()
+        )
+        if existing:
+            existing.rank = rank
+            existing.avg_change = round(avg, 4)
+        else:
+            db.add(models.SubthemeRankHistory(date=today, subtheme_code=code, rank=rank, avg_change=round(avg, 4)))
+
+    # --- Theme ranks (unique tickers per theme) ---
+    theme_tickers: dict = {}
+    with open(csv_path, newline='', encoding='utf-8') as f:
+        for row in csv.DictReader(f):
+            theme_name = row['subtheme_name'].split(' - ', 1)[0].strip()
+            theme_tickers.setdefault(theme_name, set()).update(row['tickers'].split())
+    theme_avgs = []
+    for name, tickers in theme_tickers.items():
+        changes = [stock_map[t] for t in tickers if t in stock_map and stock_map[t] is not None]
+        if changes:
+            theme_avgs.append((name, sum(changes) / len(changes)))
+    theme_avgs.sort(key=lambda x: x[1], reverse=True)
+    for rank, (name, avg) in enumerate(theme_avgs, 1):
+        existing = (
+            db.query(models.ThemeRankHistory)
+            .filter(models.ThemeRankHistory.date == today, models.ThemeRankHistory.theme_name == name)
+            .first()
+        )
+        if existing:
+            existing.rank = rank
+            existing.avg_change = round(avg, 4)
+        else:
+            db.add(models.ThemeRankHistory(date=today, theme_name=name, rank=rank, avg_change=round(avg, 4)))
+
+    db.commit()
+    return {"status": "ok", "date": today.isoformat(), "themes_ranked": len(theme_avgs), "subthemes_ranked": len(sub_avgs)}
 
 
 # --- Settings endpoints ---
@@ -1291,37 +1614,234 @@ def debug_premarket_news():
     }
 
 
-# ── Assessed News Files ────────────────────────────────────────────────────────
+# -- Assessed News Files ------------------------------------------------------
 
 _NEWS_FILES_DIR = os.path.join(PROJECT_ROOT, "news_files")
+_PROMPTS_DIR    = os.path.join(_NEWS_FILES_DIR, "Prompts")
+_SUPPORTED_NEWS_EXTS = (".xlsx", ".csv", ".json")
+
+
+def _is_date_folder(name: str) -> bool:
+    """True if folder name looks like YYYYMMDD."""
+    return len(name) == 8 and name.isdigit()
 
 
 @app.get("/api/news-files")
 def list_news_files():
-    """List all .xlsx files in news_files/."""
+    """List all .xlsx, .csv and .json files inside YYYYMMDD sub-folders of news_files/.
+
+    Returns items with {"filename": "YYYYMMDD/file.xlsx"} (relative path).
+    """
     if not os.path.isdir(_NEWS_FILES_DIR):
         return []
-    files = sorted(
-        f for f in os.listdir(_NEWS_FILES_DIR)
-        if f.lower().endswith(".xlsx")
-    )
-    return [{"filename": f} for f in files]
+
+    entries = []
+    for folder in sorted(os.listdir(_NEWS_FILES_DIR)):
+        if not _is_date_folder(folder):
+            continue
+        folder_path = os.path.join(_NEWS_FILES_DIR, folder)
+        if not os.path.isdir(folder_path):
+            continue
+        for fname in sorted(os.listdir(folder_path)):
+            if fname.lower().endswith(_SUPPORTED_NEWS_EXTS):
+                entries.append({"filename": f"{folder}/{fname}"})
+
+    return entries
 
 
-@app.get("/api/news-files/{filename}")
-def get_news_file(filename: str):
-    """Parse an xlsx from news_files/ and return rows as JSON, enriched with DB data."""
-    # Prevent path traversal
-    if ".." in filename or "/" in filename or "\\" in filename:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    path = os.path.join(_NEWS_FILES_DIR, filename)
+@app.post("/api/news-files/export-titles", status_code=201)
+async def export_news_titles(request: Request, date: str = None):
+    """
+    Save exported news titles (plain text) into the YYYYMMDD sub-folder of
+    news_files/, creating the folder if it doesn't exist yet.
+    Send the text content as the raw request body.
+    """
+    import re as _re
+    from datetime import date as _date
+
+    date_folder = None
+    if date:
+        m = _re.search(r'(\d{4})[\-/](\d{2})[\-/](\d{2})', date)
+        date_folder = (m.group(1) + m.group(2) + m.group(3)) if m else None
+    if not date_folder:
+        date_folder = _date.today().strftime("%Y%m%d")
+
+    contents = await request.body()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Request body is empty")
+
+    dest_dir = os.path.join(_NEWS_FILES_DIR, date_folder)
+    os.makedirs(dest_dir, exist_ok=True)
+    bare = f"news_{date_folder}.txt"
+    dest = os.path.join(dest_dir, bare)
+    with open(dest, "wb") as fh:
+        fh.write(contents)
+
+    return {"filename": f"{date_folder}/{bare}", "size": len(contents)}
+
+
+@app.get("/api/prompts/{name}")
+def get_prompt(name: str):
+    """Return a prompt .md file from news_files/Prompts/ as plain text."""
+    if ".." in name or "/" in name or "\\" in name:
+        raise HTTPException(status_code=400, detail="Invalid name")
+    filename = name if name.endswith(".md") else name + ".md"
+    path = os.path.join(_PROMPTS_DIR, filename)
     if not os.path.isfile(path):
-        raise HTTPException(status_code=404, detail="File not found")
-    try:
-        import openpyxl
-        from difflib import SequenceMatcher
-        from collections import defaultdict
+        raise HTTPException(status_code=404, detail="Prompt file not found")
+    with open(path, "r", encoding="utf-8") as fh:
+        content = fh.read()
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(content)
 
+
+@app.post("/api/news-files/upload", status_code=201)
+async def upload_news_file(
+    request: Request,
+    filename: str,
+    overwrite: bool = False,
+):
+    """
+    Upload a .csv or .xlsx assessed-news file.
+    Send the file bytes as the raw request body.
+    Pass the filename as a query parameter: /api/news-files/upload?filename=myfile.csv
+
+    The file is saved inside a YYYYMMDD sub-folder derived from the filename.
+    If no date is found in the filename, it falls back to today's date.
+    """
+    import re as _re
+    from datetime import date as _date
+
+    # Security: strip any path components from the bare filename
+    bare = os.path.basename(filename)
+    if not bare:
+        raise HTTPException(status_code=400, detail="No filename provided")
+    if ".." in bare:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    if not bare.lower().endswith(_SUPPORTED_NEWS_EXTS):
+        raise HTTPException(status_code=400, detail=f"Unsupported file type. Allowed: {', '.join(_SUPPORTED_NEWS_EXTS)}")
+
+    # Determine target date subfolder from filename (e.g. "news20260402_assessed.xlsx" → "20260402")
+    m = _re.search(r'(\d{8})', bare)
+    date_folder = m.group(1) if m else _date.today().strftime("%Y%m%d")
+
+    dest_dir = os.path.join(_NEWS_FILES_DIR, date_folder)
+    dest     = os.path.join(dest_dir, bare)
+    rel_path = f"{date_folder}/{bare}"
+
+    if os.path.isfile(dest) and not overwrite:
+        raise HTTPException(status_code=409, detail=f"File '{rel_path}' already exists. Set overwrite=true to replace.")
+
+    contents = await request.body()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Request body is empty")
+
+    os.makedirs(dest_dir, exist_ok=True)
+    with open(dest, "wb") as fh:
+        fh.write(contents)
+
+    return {"filename": rel_path, "size": len(contents)}
+
+
+@app.post("/api/news-files/paste-json", status_code=201)
+async def paste_json_news(
+    request: Request,
+    date: str = None,       # YYYY-MM-DD — user-selected date for folder placement
+    overwrite: bool = False,
+):
+    """
+    Accept a JSON array of assessed-news records and save as a .json file
+    in the YYYYMMDD sub-folder.
+
+    Priority for date folder:
+      1. `date` query param (YYYY-MM-DD) provided by the user
+      2. "Date" field of the first record in the JSON
+      3. Today's date
+    """
+    import json as _json
+    import re as _re
+    from datetime import date as _date
+
+    try:
+        body = await request.body()
+        records = _json.loads(body)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if not isinstance(records, list) or len(records) == 0:
+        raise HTTPException(status_code=400, detail="Body must be a non-empty JSON array")
+
+    # 1. Explicit date param
+    if date:
+        m = _re.search(r'(\d{4})[\-/](\d{2})[\-/](\d{2})', date)
+        date_folder = (m.group(1) + m.group(2) + m.group(3)) if m else None
+    else:
+        date_folder = None
+
+    # 2. First record's Date field
+    if not date_folder:
+        raw_date = str(records[0].get("Date", "")).strip()
+        m = _re.search(r'(\d{4})[\-/](\d{2})[\-/](\d{2})', raw_date)
+        date_folder = (m.group(1) + m.group(2) + m.group(3)) if m else None
+
+    # 3. Today
+    if not date_folder:
+        date_folder = _date.today().strftime("%Y%m%d")
+
+    bare     = f"news{date_folder}_assessed.json"
+    dest_dir = os.path.join(_NEWS_FILES_DIR, date_folder)
+    dest     = os.path.join(dest_dir, bare)
+    rel_path = f"{date_folder}/{bare}"
+
+    if os.path.isfile(dest) and not overwrite:
+        raise HTTPException(
+            status_code=409,
+            detail=f"File '{rel_path}' already exists. Set overwrite=true to replace."
+        )
+
+    os.makedirs(dest_dir, exist_ok=True)
+    with open(dest, "w", encoding="utf-8") as fh:
+        _json.dump(records, fh, ensure_ascii=False, indent=2)
+
+    return {"filename": rel_path, "size": len(records)}
+
+
+def _parse_news_file(path: str):
+    """Return (headers, rows) for .xlsx, .csv or .json assessed-news files."""
+    ext = os.path.splitext(path)[1].lower()
+
+    if ext == ".json":
+        import json as _json
+        with open(path, encoding="utf-8") as fh:
+            records = _json.load(fh)
+        if not records:
+            return [], []
+        # Normalise: stringify all values, collect all keys as headers
+        headers = list(records[0].keys())
+        rows = []
+        for rec in records:
+            rows.append({k: (str(v) if v is not None else "") for k, v in rec.items()})
+        return headers, rows
+
+    if ext == ".csv":
+        import csv
+        with open(path, newline="", encoding="utf-8-sig") as fh:
+            reader = csv.reader(fh)
+            headers = [h.strip() for h in next(reader)]
+            result = []
+            for row in reader:
+                if not any(v.strip() for v in row):
+                    continue
+                obj = {}
+                for h, v in zip(headers, row):
+                    obj[h] = v.strip()
+                for h in headers[len(row):]:
+                    obj[h] = ""
+                result.append(obj)
+        return headers, result
+
+    else:  # .xlsx
+        import openpyxl
         wb = openpyxl.load_workbook(path, data_only=True)
         ws = wb.active
         rows_iter = ws.iter_rows(values_only=True)
@@ -1332,24 +1852,52 @@ def get_news_file(filename: str):
             for h, v in zip(headers, row):
                 obj[h] = str(v) if v is not None else ""
             result.append(obj)
+        return headers, result
 
-        # --- Enrich with DB data (single session) ---
+
+def _get_title(row: dict) -> str:
+    """Return news title regardless of column name variant."""
+    for key in ("News_Title", "News Title", "news_title", "Title",
+                "Input_News_Title", "Headline"):
+        if key in row and row[key]:
+            return row[key]
+    return ""
+
+
+@app.get("/api/news-files/{filepath:path}")
+def get_news_file(filepath: str):
+    """Parse a news file (.xlsx or .csv) and return rows as JSON, enriched with DB data.
+
+    filepath is a relative path such as "20260402/news20260402_assessed.xlsx".
+    """
+    # Security: disallow directory traversal
+    if ".." in filepath:
+        raise HTTPException(status_code=400, detail="Invalid filepath")
+    if not filepath.lower().endswith(_SUPPORTED_NEWS_EXTS):
+        raise HTTPException(status_code=400, detail="Unsupported file type")
+    path = os.path.join(_NEWS_FILES_DIR, filepath.replace("/", os.sep))
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="File not found")
+    try:
+        from difflib import SequenceMatcher
+        from collections import defaultdict
+
+        headers, result = _parse_news_file(path)
+
+        # --- Enrich with DB data ---
         tickers = list({r.get("Ticker", "") for r in result if r.get("Ticker")})
         if tickers:
             db = database.SessionLocal()
             try:
-                # 1. News URLs for link matching
                 db_items = db.query(models.NewsItem).filter(
                     models.NewsItem.ticker.in_(tickers)
                 ).all()
 
-                # 2. Bulklist membership
                 bl_rows = db.query(models.BulkList).filter(
                     models.BulkList.ticker.in_(tickers)
                 ).all()
                 bulklist_set = {r.ticker for r in bl_rows}
 
-                # 3. Theme: ticker -> theme name
                 theme_map = {}
                 theme_ticker_rows = (
                     db.query(models.UserThemeTicker, models.UserTheme)
@@ -1358,14 +1906,11 @@ def get_news_file(filename: str):
                     .all()
                 )
                 for tt, th in theme_ticker_rows:
-                    # Keep first theme found per ticker (usually only one)
                     if tt.ticker not in theme_map:
                         theme_map[tt.ticker] = th.name
-
             finally:
                 db.close()
 
-            # Build news URL index: ticker -> [{title, url, date}]
             ticker_idx = defaultdict(list)
             for item in db_items:
                 date_str = str(item.pub_dt)[:10] if item.pub_dt else ""
@@ -1377,17 +1922,16 @@ def get_news_file(filename: str):
 
             for row in result:
                 ticker     = row.get("Ticker", "")
-                xlsx_title = (row.get("News_Title", "") or "").lower()
-                xlsx_date  = (row.get("Date", "") or "")[:10]
+                row_title  = _get_title(row).lower()
+                row_date   = (row.get("Date", "") or "")[:10]
                 candidates = ticker_idx.get(ticker, [])
 
-                # URL match via fuzzy title similarity
                 best_url   = ""
                 best_score = 0.0
                 for c in candidates:
-                    same_day  = bool(xlsx_date and c["date"] == xlsx_date)
+                    same_day  = bool(row_date and c["date"] == row_date)
                     threshold = 0.45 if same_day else 0.70
-                    score = SequenceMatcher(None, xlsx_title, c["title"]).ratio()
+                    score = SequenceMatcher(None, row_title, c["title"]).ratio()
                     if score >= threshold and score > best_score:
                         best_score = score
                         best_url   = c["url"]
@@ -1401,9 +1945,3 @@ def get_news_file(filename: str):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-
-
